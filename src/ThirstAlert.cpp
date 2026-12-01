@@ -25,7 +25,7 @@ int targetMoisturePercent = 60;
 
 // Read the sensor once per second and publish a cloud event every 10 seconds.
 const unsigned long readIntervalMs = 1000;
-const unsigned long cloudPublishIntervalMs = 10000;
+const unsigned long cloudPublishIntervalMs = 500;
 unsigned long lastReadTime = 0;
 unsigned long lastCloudPublishTime = 0;
 
