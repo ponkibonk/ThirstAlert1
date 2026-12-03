@@ -20,6 +20,11 @@ const int dryReading = 500;
 const int wetReading = 2600;
 const int superwetReading = 3500;
 
+// D2 controls the pump's active-low MOSFET driver input.
+const pin_t pumpPin = D2;
+const int pumpOnLevel = LOW;
+const int pumpOffLevel = HIGH;
+
 // The moisture target can be changed through the Particle Cloud function.
 int targetMoisturePercent = 60;
 
@@ -33,6 +38,7 @@ unsigned long lastCloudPublishTime = 0;
 int currentMoisturePercent = 0;
 int currentRawReading = 0;
 int currentMoistureCategory = 0;
+bool pumpRunning = false;
 
 int moistureCategory(int reading) {
   if (reading <= dryReading) return 0;
@@ -88,10 +94,23 @@ int setMoistureTargetFunction(String command) {
   return static_cast<int>(requestedPercent);
 }
 
-// Configure the sensor pin and make the target function and latest readings
-// accessible through Particle Cloud.
+void setPumpRunning(bool shouldRun) {
+  if (pumpRunning == shouldRun) {
+    return;
+  }
+
+  digitalWrite(pumpPin, shouldRun ? pumpOnLevel : pumpOffLevel);
+  pumpRunning = shouldRun;
+  Log.info("Water pump %s", pumpRunning ? "ON" : "OFF");
+}
+
+// Configure the sensor and pump pins, then expose controls and readings to
+// Particle Cloud.
 void setup() {
   pinMode(moisturePin, INPUT);
+  digitalWrite(pumpPin, pumpOffLevel);
+  pinMode(pumpPin, OUTPUT);
+
   if (!Particle.function("moistTarget", setMoistureTargetFunction)) {
     Log.error("Failed to register moistTarget Particle function");
   }
@@ -122,6 +141,7 @@ void loop() {
     currentRawReading = reading;
     currentMoisturePercent = moisturePercent(reading);
     currentMoistureCategory = moistureCategory(reading);
+    setPumpRunning(currentMoisturePercent < targetMoisturePercent);
     const char* targetStatus = currentMoisturePercent >= targetMoisturePercent
         ? "TARGET MET"
         : "BELOW TARGET";
@@ -133,11 +153,11 @@ void loop() {
     // one-second sensor read.
     if (lastCloudPublishTime == 0 ||
         millis() - lastCloudPublishTime >= cloudPublishIntervalMs) {
-      char payload[128];
+      char payload[160];
       int payloadLength = snprintf(payload, sizeof(payload),
-          "{\"percent\":%d,\"raw\":%d,\"level\":\"%s\",\"target\":%d,\"status\":\"%s\"}",
+          "{\"percent\":%d,\"raw\":%d,\"level\":\"%s\",\"target\":%d,\"status\":\"%s\",\"pump\":\"%s\"}",
           currentMoisturePercent, currentRawReading, moistureLevel(reading),
-          targetMoisturePercent, targetStatus);
+          targetMoisturePercent, targetStatus, pumpRunning ? "ON" : "OFF");
 
       // Check that the JSON fits in the buffer before sending it.
       if (payloadLength < 0 ||
