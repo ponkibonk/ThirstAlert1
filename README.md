@@ -54,7 +54,7 @@ To use this software/firmware on a device, you'll need:
 
 Open `src/alert.html` in a browser and connect using the Particle device ID and an access token with permission to access that device. The page reads the `moisture`, `rawReading`, `moistureCategory`, and `targetMoisture` cloud variables, listens for private `moisture` events, and updates the target through the `moistTarget` cloud function.
 
-The target choices set a soil-moisture threshold (60%, 85%, or 100%); they do not set a pump duration or water volume. The current firmware reads the sensor but does not control a pump. Use a scoped access token and do not publish the page with a personal access token.
+The target choices set a soil-moisture threshold (60%, 85%, or 100%); they do not set a pump duration or water volume. The firmware controls the pump through D2, using an active-low output: it starts watering when the measured moisture percentage is below the target and stops when the target is reached. The pump must be powered through a suitably rated MOSFET driver (never directly from a Particle GPIO); this firmware assumes the driver's input is OFF when D2 is HIGH. Calibrate `dryReading`, `wetReading`, and `superwetReading` for your sensor and soil before relying on the percentage target. Supervise initial watering to confirm the sensor responds and the pump stops as expected. Use a scoped access token and do not publish the page with a personal access token.
 
 ## Particle Firmware At A Glance
 
