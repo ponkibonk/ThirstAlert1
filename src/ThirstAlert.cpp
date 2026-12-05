@@ -17,6 +17,23 @@ int colorStep = 0;
 // Threshold to test light vs. dark (adjust after watching your Serial values!)
 const int LIGHT_THRESHOLD = 1500;
 
+if (moistureCategory(reading) == "DRY") {
+  strip.setPixelColor(0, PixelColorRed);
+  strip.show();
+} else if (moistureCategory(reading) == "MOIST") {
+  strip.setPixelColor(0, PixelColorBlue);
+  strip.show();
+} else if (moistureCategory(reading) == "SATURATED") {
+  strip.setPixelColor(0, PixelColorGreen);
+  strip.show();
+} else if (moistureCategory(reading) == "SUPER SATURATED") {
+  strip.setPixelColor(0, PixelColorPurple);
+  strip.show();
+} else {
+  strip.setPixelColor(0, PixelColorOff);
+  strip.show();
+}
+
 void setLED(uint8_t r, uint8_t g, uint8_t b) {
     for (int i = 0; i < PIXEL_COUNT; i++) {
         strip.setPixelColor(i, strip.Color(r, g, b));
@@ -37,31 +54,37 @@ void setup() {
 }
 
 void loop() {
-    // 1. Read Light Sensor on A0 (0 = pitch black, 4095 = bright light)
-    lightLevel = analogRead(LIGHT_PIN);
+  int PixelColorBlue = strip.Color(   0, 0, 100);
+  int PixelColorRed  = strip.Color(  0,   100,   0);
+  int PixelColorPurple = strip.Color(  0,   100, 100);
+  int PixelColorGreen = strip.Color(  0,   100,   0);
+  int PixelColorOff = strip.Color(  0,  0,   0);
 
-    if (lightLevel >= LIGHT_THRESHOLD) {
-        lightStatus = "LIGHT DETECTED";
-    } else {
-        lightStatus = "DARK";
-    }
+  // 1. Read Light Sensor on A0 (0 = pitch black, 4095 = bright light)
+  lightLevel = analogRead(LIGHT_PIN);
 
-    // 2. Output values to USB Serial Monitor
-    Serial.printlnf("Light Sensor (A0): %d  |  Status: %s", lightLevel, lightStatus.c_str());
+  if (lightLevel >= LIGHT_THRESHOLD) {
+      lightStatus = "LIGHT DETECTED";
+  } else {
+      lightStatus = "DARK";
+  }
 
-    // 3. Cycle NeoPixel between Red -> Green -> Blue every 1 second
-    if (colorStep == 0) {
-        setLED(255, 0, 0); // Red
-        Serial.println("LED Color: RED");
-    } else if (colorStep == 1) {
-        setLED(0, 255, 0); // Green
-        Serial.println("LED Color: GREEN");
-    } else {
-        setLED(0, 0, 255); // Blue
-        Serial.println("LED Color: BLUE");
-    }
+  // 2. Output values to USB Serial Monitor
+  Serial.printlnf("Light Sensor (A0): %d  |  Status: %s", lightLevel, lightStatus.c_str());
 
-    colorStep = (colorStep + 1) % 3; // Loops 0 -> 1 -> 2 -> 0
+  // 3. Cycle NeoPixel between Red -> Green -> Blue every 1 second
+  if (colorStep == 0) {
+      setLED(255, 0, 0); // Red
+      Serial.println("LED Color: RED");
+  } else if (colorStep == 1) {
+      setLED(0, 255, 0); // Green
+      Serial.println("LED Color: GREEN");
+  } else {
+      setLED(0, 0, 255); // Blue
+      Serial.println("LED Color: BLUE");
+  }
 
-    delay(1000);
+  colorStep = (colorStep + 1) % 3; // Loops 0 -> 1 -> 2 -> 0
+
+  delay(1000);
 }
