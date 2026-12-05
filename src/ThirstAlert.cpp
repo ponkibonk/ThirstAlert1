@@ -15,8 +15,9 @@ int lightLevel = 0;
 String lightStatus = "UNKNOWN";
 int colorStep = 0;
 
-// Threshold to test light vs. dark (adjust after watching your Serial values!)
+// Threshold to test light vs. dark (low values are bright, high values are dark)
 const int LIGHT_THRESHOLD = 1500;
+const int ADC_MAX = 4095;
 
 if (moistureCategory(reading) == "DRY") {
   strip.setPixelColor(0, PixelColorRed);
@@ -61,10 +62,10 @@ void loop() {
   int PixelColorGreen = strip.Color(  0,   100,   0);
   int PixelColorOff = strip.Color(  0,  0,   0);
 
-  // 1. Read Light Sensor on A0 (0 = pitch black, 4095 = bright light)
-  lightLevel = analogRead(LIGHT_PIN);
+  // 1. Read Light Sensor on A0 (0 = bright light, 4095 = pitch black)
+  lightLevel = ADC_MAX - analogRead(LIGHT_PIN);
 
-  if (lightLevel >= LIGHT_THRESHOLD) {
+  if (lightLevel <= LIGHT_THRESHOLD) {
       lightStatus = "LIGHT DETECTED";
   } else {
       lightStatus = "DARK";
