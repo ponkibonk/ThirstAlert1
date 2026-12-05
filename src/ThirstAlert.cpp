@@ -2,6 +2,7 @@
 #include "neopixel.h"
 
 const int LIGHT_PIN = A0; // Light sensor at A0
+const int MOISTURE_PIN = A1; // Moisture sensor at A1
 
 // NeoPixel Setup on MO (SPI)
 #define PIXEL_PIN   SPI
