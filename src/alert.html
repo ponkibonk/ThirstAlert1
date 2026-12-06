@@ -27,8 +27,8 @@
     .reading { font-size: 1.8rem; font-weight: 650; margin: 0.25rem 0; }
     .muted, .help { color: #52665a; }
     label { display: block; font-weight: 600; margin: 0.8rem 0 0.3rem; }
-    input, button { border-radius: 0.4rem; font: inherit; padding: 0.6rem 0.7rem; }
-    input { border: 1px solid #9aafa0; max-width: 100%; width: 100%; }
+    input, select, button { border-radius: 0.4rem; font: inherit; padding: 0.6rem 0.7rem; }
+    input, select { border: 1px solid #9aafa0; max-width: 100%; width: 100%; }
     button { background: #24633d; border: 0; color: white; cursor: pointer; margin-top: 0.8rem; }
     button:hover:enabled { background: #174a2c; }
     button:disabled { cursor: not-allowed; opacity: 0.55; }
@@ -72,7 +72,7 @@
       <article>
         <h3>Light sensor (A0)</h3>
         <p class="reading"><span id="lightLevel">--</span></p>
-        <p class="muted">Target: <span id="targetLight">--</span> / 4095</p>
+        <p class="muted">Target mode: <span id="targetLight">--</span></p>
         <p>Finder: <span id="finderState">Not connected</span></p>
       </article>
       <article>
@@ -80,7 +80,7 @@
         <p class="reading"><span id="moisture">--</span></p>
         <p class="muted">Calibrated level = 50.9 × voltage + 89.3</p>
         <p>Raw sensor reading: <span id="rawReading">--</span></p>
-        <p>Target level: <span id="targetMoisture">--</span></p>
+        <p>Target mode: <span id="targetMoisture">--</span></p>
         <p>Plant status: <span id="plantStatus">Waiting for target</span></p>
       </article>
     </div>
@@ -88,20 +88,32 @@
 
   <section class="card" aria-labelledby="lightHeading">
     <h2 id="lightHeading">Find a good light location</h2>
-    <p class="help">Enter a desired A0 analog reading from 0 to 4095. The Photon 2 flashes red until it reaches the target, then turns green and plays a sound.</p>
+    <p class="help">Higher raw readings mean darker conditions. The NeoPixel on MOSI flashes red until the selected mode threshold is met, then turns green for 5 seconds and plays one positive sound.</p>
     <form id="lightForm">
-      <label for="lightTargetInput">Desired light reading</label>
-      <input id="lightTargetInput" type="number" min="0" max="4095" step="1" required disabled>
+      <label for="lightTargetInput">Desired light mode</label>
+      <select id="lightTargetInput" required disabled>
+        <option value="" selected disabled>Choose a light mode</option>
+        <option value="dark">Dark (raw reading &gt; 1000)</option>
+        <option value="dim">Dim (raw reading &gt; 500)</option>
+        <option value="bright">Bright (raw reading &gt; 100)</option>
+        <option value="superBright">Super bright (raw reading &lt; 100)</option>
+      </select>
       <button id="findLocationButton" type="submit" disabled>Start location finder</button>
     </form>
   </section>
 
   <section class="card" aria-labelledby="moistureHeading">
     <h2 id="moistureHeading">Set the soil moisture target</h2>
-    <p class="help">Enter a target in the same calibrated units shown above (not a percentage). The plant status becomes happy when the measured level reaches the target.</p>
+    <p class="help">Choose a target preset based on the raw A1 sensor reading. Until the reading first reaches the selected target, the warning runs while it is below that target. After the target is first reached, warnings only resume when the raw reading is dry (112 or below). Selecting a new target starts this process again.</p>
     <form id="moistureForm">
-      <label for="moistureTargetInput">Desired moisture level</label>
-      <input id="moistureTargetInput" type="number" min="0" step="any" required disabled>
+      <label for="moistureTargetInput">Desired moisture mode</label>
+      <select id="moistureTargetInput" required disabled>
+        <option value="" selected disabled>Choose a moisture mode</option>
+        <option value="112">Dry (raw reading 112)</option>
+        <option value="1244">Moist (raw reading 1244)</option>
+        <option value="2913">Wet (raw reading 2913)</option>
+        <option value="2962">Super wet (raw reading 2962)</option>
+      </select>
       <button id="saveMoistureButton" type="submit" disabled>Save moisture target</button>
     </form>
   </section>
@@ -114,10 +126,23 @@
     const statusText = document.getElementById("status");
     const lightButton = document.getElementById("findLocationButton");
     const moistureButton = document.getElementById("saveMoistureButton");
+    const lightModes = [
+      { id: 0, value: "dark", label: "Dark (> 1000 raw)" },
+      { id: 1, value: "dim", label: "Dim (> 500 raw)" },
+      { id: 2, value: "bright", label: "Bright (> 100 raw)" },
+      { id: 3, value: "superBright", label: "Super bright (< 100 raw)" }
+    ];
+    const moistureModes = [
+      { value: "112", label: "Dry (112 raw)" },
+      { value: "1244", label: "Moist (1244 raw)" },
+      { value: "2913", label: "Wet (2913 raw)" },
+      { value: "2962", label: "Super wet (2962 raw)" }
+    ];
     const sensorVariables = [
       "lightLevel",
-      "targetLight",
+      "lightMode",
       "finderOn",
+      "finderSignal",
       "rawReading",
       "moisture",
       "moistTarget",
@@ -166,25 +191,39 @@
 
     function showReadings(data) {
       displayValue("lightLevel", data.lightLevel, 0);
-      displayValue("targetLight", data.targetLight, 0);
       displayValue("rawReading", data.rawReading, 0);
       displayValue("moisture", data.moisture, 2);
       const moistureTargetSet = Number(data.targetSet) === 1;
+      const selectedLightMode = lightModes.find(
+        mode => mode.id === Number(data.lightMode)
+      );
+      const selectedMoistureMode = moistureModes.find(
+        mode => mode.value === String(data.moistTarget)
+      );
+      document.getElementById("targetLight").textContent =
+        selectedLightMode ? selectedLightMode.label : "--";
       document.getElementById("targetMoisture").textContent =
-        moistureTargetSet ? Number(data.moistTarget).toFixed(2) : "--";
+        moistureTargetSet
+          ? selectedMoistureMode
+            ? selectedMoistureMode.label
+            : `${data.moistTarget} raw`
+          : "--";
 
       const lightInput = document.getElementById("lightTargetInput");
       if (document.activeElement !== lightInput) {
-        lightInput.value = data.targetLight;
+        lightInput.value = selectedLightMode ? selectedLightMode.value : "";
       }
       const moistureInput = document.getElementById("moistureTargetInput");
       if (document.activeElement !== moistureInput) {
-        moistureInput.value = moistureTargetSet ? data.moistTarget : "";
+        moistureInput.value =
+          moistureTargetSet && selectedMoistureMode ? selectedMoistureMode.value : "";
       }
 
       const finderActive = Number(data.finderOn) === 1;
+      const finderSignal = Number(data.finderSignal) === 1;
       document.getElementById("finderState").textContent =
-        finderActive ? "Searching for target" : "Inactive";
+        finderSignal ? "Target met — green signal active" :
+          finderActive ? "Searching for target" : "Inactive";
 
       const plantStatus = document.getElementById("plantStatus");
       if (!moistureTargetSet) {
