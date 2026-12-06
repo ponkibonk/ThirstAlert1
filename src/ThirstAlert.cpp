@@ -1,92 +1,201 @@
 #include "Particle.h"
-#include "neopixel.h"
 
-const int LIGHT_PIN = A0; // Light sensor at A0
-const int MOISTURE_PIN = A1; // Moisture sensor at A1
+SYSTEM_MODE(AUTOMATIC);
 
-// NeoPixel Setup on MO (SPI)
-#define PIXEL_PIN   SPI
-#define PIXEL_COUNT 1     // Increase if you have multiple LEDs on your strip/ring
-#define PIXEL_TYPE  WS2812B
+SerialLogHandler logHandler(LOG_LEVEL_INFO);
 
-Adafruit_NeoPixel strip(PIXEL_COUNT, PIXEL_PIN, PIXEL_TYPE);
-
-int lightLevel = 0;
-String lightStatus = "UNKNOWN";
-int colorStep = 0;
-
-// Threshold to test light vs. dark (low values are bright, high values are dark)
-const int LIGHT_THRESHOLD = 1500;
+const int LIGHT_PIN = A0;
+const int MOISTURE_PIN = A1;
+const int SPEAKER_PIN = A5;
 const int ADC_MAX = 4095;
+const unsigned long SENSOR_INTERVAL_MS = 1000;
 
-if (moistureCategory(reading) == "DRY") {
-  strip.setPixelColor(0, PixelColorRed);
-  strip.show();
-} else if (moistureCategory(reading) == "MOIST") {
-  strip.setPixelColor(0, PixelColorBlue);
-  strip.show();
-} else if (moistureCategory(reading) == "SATURATED") {
-  strip.setPixelColor(0, PixelColorGreen);
-  strip.show();
-} else if (moistureCategory(reading) == "SUPER SATURATED") {
-  strip.setPixelColor(0, PixelColorPurple);
-  strip.show();
-} else {
-  strip.setPixelColor(0, PixelColorOff);
-  strip.show();
+// Reads light and controls the Photon 2 RGB LED and the speaker.
+class PlantLocationFinder {
+private:
+    int lightPin;
+    int speakerPin;
+    int targetLight;
+    bool active;
+    bool ledOn;
+    unsigned long lastBlink;
+
+public:
+    PlantLocationFinder(int sensorPin, int soundPin) :
+            lightPin(sensorPin), speakerPin(soundPin), targetLight(0),
+            active(false), ledOn(false), lastBlink(0) {
+    }
+
+    void begin() {
+        pinMode(lightPin, INPUT);
+        pinMode(speakerPin, OUTPUT);
+    }
+
+    void activate(int desiredLight) {
+        targetLight = desiredLight;
+        active = true;
+        ledOn = false;
+        lastBlink = millis();
+        RGB.control(true);
+        RGB.color(0, 0, 0);
+    }
+
+    void update(int currentLight) {
+        if (!active) {
+            return;
+        }
+
+        if (currentLight >= targetLight) {
+            RGB.color(0, 255, 0);
+            tone(speakerPin, 1000, 500);
+            active = false;
+            Log.info("Desired light level reached");
+            return;
+        }
+
+        unsigned long now = millis();
+        if (now - lastBlink >= 500) {
+            lastBlink = now;
+            ledOn = !ledOn;
+            RGB.color(ledOn ? 255 : 0, 0, 0);
+        }
+    }
+
+    bool isActive() const {
+        return active;
+    }
+};
+
+// Converts the moisture sensor's ADC reading to voltage, then applies
+// the supplied calibration equation: moisture level = 50.9 * voltage + 89.3.
+class SoilMoistureMonitor {
+private:
+    int sensorPin;
+    double targetLevel;
+    bool targetSet;
+
+public:
+    explicit SoilMoistureMonitor(int pin) :
+            sensorPin(pin), targetLevel(0.0), targetSet(false) {
+    }
+
+    void begin() {
+        pinMode(sensorPin, INPUT);
+    }
+
+    double read(int &rawReading) {
+        rawReading = analogRead(sensorPin);
+        double voltage = (rawReading * 3.3) / ADC_MAX;
+        return (50.9 * voltage) + 89.3;
+    }
+
+    void setTarget(double desiredLevel) {
+        targetLevel = desiredLevel;
+        targetSet = true;
+    }
+
+    bool isHappy(double currentLevel) const {
+        return targetSet && currentLevel >= targetLevel;
+    }
+};
+
+PlantLocationFinder locationFinder(LIGHT_PIN, SPEAKER_PIN);
+SoilMoistureMonitor moistureMonitor(MOISTURE_PIN);
+
+int currentLightLevel = 0;
+int targetLightLevel = 0;
+int locationFinderActive = 0;
+int rawMoistureReading = 0;
+double currentMoistureLevel = 0.0;
+double targetMoistureLevel = 0.0;
+int moistureTargetSet = 0;
+int plantHappy = 0;
+unsigned long lastSensorRead = 0;
+
+// Website cloud function: pass the desired analog light reading (0-4095).
+int startLocationFinder(String command) {
+    command.trim();
+    if (command.length() == 0) {
+        return -1;
+    }
+    for (unsigned int i = 0; i < command.length(); i++) {
+        if (!isDigit(command.charAt(i))) {
+            return -1;
+        }
+    }
+
+    int desiredLight = command.toInt();
+    if (desiredLight < 0 || desiredLight > ADC_MAX) {
+        return -1;
+    }
+
+    targetLightLevel = desiredLight;
+    locationFinder.activate(targetLightLevel);
+    locationFinderActive = 1;
+    return targetLightLevel;
 }
 
-void setLED(uint8_t r, uint8_t g, uint8_t b) {
-    for (int i = 0; i < PIXEL_COUNT; i++) {
-        strip.setPixelColor(i, strip.Color(r, g, b));
+// Website cloud function: pass the desired value from the moisture equation.
+int setMoistureTarget(String command) {
+    command.trim();
+    if (command.length() == 0) {
+        return -1;
     }
-    strip.show();
+
+    bool hasDigit = false;
+    bool hasDecimalPoint = false;
+    for (unsigned int i = 0; i < command.length(); i++) {
+        char character = command.charAt(i);
+        if (isDigit(character)) {
+            hasDigit = true;
+        } else if (character == '.' && !hasDecimalPoint) {
+            hasDecimalPoint = true;
+        } else {
+            return -1;
+        }
+    }
+    if (!hasDigit) {
+        return -1;
+    }
+
+    targetMoistureLevel = command.toFloat();
+    moistureMonitor.setTarget(targetMoistureLevel);
+    moistureTargetSet = 1;
+    plantHappy = moistureMonitor.isHappy(currentMoistureLevel) ? 1 : 0;
+    return 1;
 }
 
 void setup() {
-    Serial.begin(9600);
+    locationFinder.begin();
+    moistureMonitor.begin();
 
-    strip.begin();
-    strip.setBrightness(80);
-    strip.show();
+    Particle.variable("lightLevel", currentLightLevel);
+    Particle.variable("targetLight", targetLightLevel);
+    Particle.variable("finderOn", locationFinderActive);
+    Particle.variable("rawReading", rawMoistureReading);
+    Particle.variable("moisture", currentMoistureLevel);
+    Particle.variable("moistTarget", targetMoistureLevel);
+    Particle.variable("targetSet", moistureTargetSet);
+    Particle.variable("plantHappy", plantHappy);
 
-    // Expose values to Particle Console so you can see them online too
-    Particle.variable("lightLvl", lightLevel);
-    Particle.variable("lightStatus", lightStatus);
+    Particle.function("findLocation", startLocationFinder);
+    Particle.function("setMoisture", setMoistureTarget);
 }
 
 void loop() {
-  int PixelColorBlue = strip.Color(   0, 0, 100);
-  int PixelColorRed  = strip.Color(  0,   100,   0);
-  int PixelColorPurple = strip.Color(  0,   100, 100);
-  int PixelColorGreen = strip.Color(  0,   100,   0);
-  int PixelColorOff = strip.Color(  0,  0,   0);
+    unsigned long now = millis();
+    if (now - lastSensorRead < SENSOR_INTERVAL_MS) {
+        return;
+    }
+    lastSensorRead = now;
 
-  // 1. Read Light Sensor on A0 (0 = bright light, 4095 = pitch black)
-  lightLevel = ADC_MAX - analogRead(LIGHT_PIN);
+    currentLightLevel = analogRead(LIGHT_PIN);
+    locationFinder.update(currentLightLevel);
+    locationFinderActive = locationFinder.isActive() ? 1 : 0;
 
-  if (lightLevel <= LIGHT_THRESHOLD) {
-      lightStatus = "LIGHT DETECTED";
-  } else {
-      lightStatus = "DARK";
-  }
+    currentMoistureLevel = moistureMonitor.read(rawMoistureReading);
+    plantHappy = moistureMonitor.isHappy(currentMoistureLevel) ? 1 : 0;
 
-  // 2. Output values to USB Serial Monitor
-  Serial.printlnf("Light Sensor (A0): %d  |  Status: %s", lightLevel, lightStatus.c_str());
-
-  // 3. Cycle NeoPixel between Red -> Green -> Blue every 1 second
-  if (colorStep == 0) {
-      setLED(255, 0, 0); // Red
-      Serial.println("LED Color: RED");
-  } else if (colorStep == 1) {
-      setLED(0, 255, 0); // Green
-      Serial.println("LED Color: GREEN");
-  } else {
-      setLED(0, 0, 255); // Blue
-      Serial.println("LED Color: BLUE");
-  }
-
-  colorStep = (colorStep + 1) % 3; // Loops 0 -> 1 -> 2 -> 0
-
-  delay(1000);
+    Log.info("Raw sensor readings: A0 light=%d, A1 moisture=%d",
+             currentLightLevel, rawMoistureReading);
 }

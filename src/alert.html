@@ -3,73 +3,150 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Plant Moisture</title>
+  <title>Plant Care Dashboard</title>
   <style>
-    /* Keep the dashboard narrow and make its form controls easy to read. */
-    body { font: 16px system-ui, sans-serif; margin: 2rem auto; max-width: 38rem; padding: 0 1rem; }
-    label { display: block; margin: 1rem 0 0.35rem; }
-    input, select, button { font: inherit; padding: 0.45rem; }
-    button { margin-top: 1rem; }
-    .reading { font-size: 1.2rem; }
-    #status { min-height: 1.5em; }
+    :root {
+      color-scheme: light;
+      font: 16px/1.5 system-ui, sans-serif;
+      color: #203328;
+      background: #f2f7f1;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0 auto; max-width: 58rem; padding: 1.5rem 1rem 3rem; }
+    h1, h2, p { margin-top: 0; }
+    h1 { color: #24633d; }
+    .card {
+      background: #fff;
+      border: 1px solid #d6e4d7;
+      border-radius: 0.8rem;
+      margin: 1rem 0;
+      padding: 1.2rem;
+      box-shadow: 0 2px 8px #183e2510;
+    }
+    .grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); }
+    .reading { font-size: 1.8rem; font-weight: 650; margin: 0.25rem 0; }
+    .muted, .help { color: #52665a; }
+    label { display: block; font-weight: 600; margin: 0.8rem 0 0.3rem; }
+    input, button { border-radius: 0.4rem; font: inherit; padding: 0.6rem 0.7rem; }
+    input { border: 1px solid #9aafa0; max-width: 100%; width: 100%; }
+    button { background: #24633d; border: 0; color: white; cursor: pointer; margin-top: 0.8rem; }
+    button:hover:enabled { background: #174a2c; }
+    button:disabled { cursor: not-allowed; opacity: 0.55; }
+    .status { min-height: 1.5em; }
+    .good { color: #176b39; font-weight: 650; }
+    .needs-attention { color: #a33a28; font-weight: 650; }
+    .connection-grid { align-items: end; display: grid; gap: 0 1rem; grid-template-columns: 1fr 1fr auto; }
+    .connection-grid button { margin: 0 0 0.15rem; }
+    @media (max-width: 38rem) {
+      .connection-grid { grid-template-columns: 1fr; }
+      .connection-grid button { margin-top: 0.8rem; }
+    }
   </style>
 </head>
 <body>
-  <h1>Plant Moisture</h1>
+  <header>
+    <h1>Plant Care Dashboard</h1>
+    <p class="muted">Check your plant's light and soil readings, then set the conditions you want.</p>
+  </header>
 
-  <!-- Enter the Particle device and a token so this page can call its cloud API. -->
-  <form id="connectForm">
-    <label for="deviceId">Particle device ID</label>
-    <input id="deviceId" autocomplete="off" required>
-    <label for="accessToken">Particle access token</label>
-    <input id="accessToken" type="password" autocomplete="off" required>
-    <button type="submit">Connect</button>
-  </form>
-  <p>The page does not save credentials. Use a scoped access token and do not publish this page with a personal access token.</p>
-
-  <!-- These values are loaded from cloud variables and refreshed by moisture events. -->
-  <section aria-live="polite">
-    <h2>Current soil reading</h2>
-    <p class="reading"><span id="moisture">--</span>% — <span id="level">Waiting for device</span></p>
-    <p>Raw sensor reading: <span id="rawReading">--</span></p>
-    <p>Target soil moisture: <span id="targetDisplay">--</span></p>
+  <section class="card" aria-labelledby="connectHeading">
+    <h2 id="connectHeading">Connect your Photon 2</h2>
+    <form id="connectForm" class="connection-grid">
+      <div>
+        <label for="deviceId">Particle device ID</label>
+        <input id="deviceId" autocomplete="off" required>
+      </div>
+      <div>
+        <label for="accessToken">Particle access token</label>
+        <input id="accessToken" type="password" autocomplete="off" required>
+      </div>
+      <button type="submit">Connect</button>
+    </form>
+    <p class="help">Credentials stay in this page and are not saved. Use a scoped token and do not publish this page with a personal access token.</p>
+    <p id="status" class="status" role="status" aria-live="polite">Enter your device details to connect.</p>
   </section>
 
-  <!-- Choose the soil-moisture threshold sent to the device as a percentage. -->
-  <form id="targetForm">
-    <label for="targetMoisture">Desired moisture after watering</label>
-    <select id="targetMoisture" required disabled>
-      <option value="60">Moist (60%)</option>
-      <option value="85">Saturated (85%)</option>
-      <option value="100">Super saturated (100%)</option>
-    </select>
-    <button type="submit" id="saveTarget" disabled>Save target</button>
-  </form>
-  <p>The target sets the soil-moisture threshold. The firmware controls the pump through D2 and stops it when the target is reached.</p>
-  <p id="status" role="status">Enter your device details to connect.</p>
+  <section class="card" aria-labelledby="readingsHeading" aria-live="polite">
+    <h2 id="readingsHeading">Live readings</h2>
+    <div class="grid">
+      <article>
+        <h3>Light sensor (A0)</h3>
+        <p class="reading"><span id="lightLevel">--</span></p>
+        <p class="muted">Target: <span id="targetLight">--</span> / 4095</p>
+        <p>Finder: <span id="finderState">Not connected</span></p>
+      </article>
+      <article>
+        <h3>Soil sensor (A1)</h3>
+        <p class="reading"><span id="moisture">--</span></p>
+        <p class="muted">Calibrated level = 50.9 × voltage + 89.3</p>
+        <p>Raw sensor reading: <span id="rawReading">--</span></p>
+        <p>Target level: <span id="targetMoisture">--</span></p>
+        <p>Plant status: <span id="plantStatus">Waiting for target</span></p>
+      </article>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="lightHeading">
+    <h2 id="lightHeading">Find a good light location</h2>
+    <p class="help">Enter a desired A0 analog reading from 0 to 4095. The Photon 2 flashes red until it reaches the target, then turns green and plays a sound.</p>
+    <form id="lightForm">
+      <label for="lightTargetInput">Desired light reading</label>
+      <input id="lightTargetInput" type="number" min="0" max="4095" step="1" required disabled>
+      <button id="findLocationButton" type="submit" disabled>Start location finder</button>
+    </form>
+  </section>
+
+  <section class="card" aria-labelledby="moistureHeading">
+    <h2 id="moistureHeading">Set the soil moisture target</h2>
+    <p class="help">Enter a target in the same calibrated units shown above (not a percentage). The plant status becomes happy when the measured level reaches the target.</p>
+    <form id="moistureForm">
+      <label for="moistureTargetInput">Desired moisture level</label>
+      <input id="moistureTargetInput" type="number" min="0" step="any" required disabled>
+      <button id="saveMoistureButton" type="submit" disabled>Save moisture target</button>
+    </form>
+  </section>
 
   <script>
-    // Shared Particle API endpoint and references to the page's controls.
     const apiBase = "https://api.particle.io/v1/";
     const connectForm = document.getElementById("connectForm");
-    const targetForm = document.getElementById("targetForm");
-    const targetSelect = document.getElementById("targetMoisture");
-    const saveTargetButton = document.getElementById("saveTarget");
+    const lightForm = document.getElementById("lightForm");
+    const moistureForm = document.getElementById("moistureForm");
     const statusText = document.getElementById("status");
+    const lightButton = document.getElementById("findLocationButton");
+    const moistureButton = document.getElementById("saveMoistureButton");
+    const sensorVariables = [
+      "lightLevel",
+      "targetLight",
+      "finderOn",
+      "rawReading",
+      "moisture",
+      "moistTarget",
+      "targetSet",
+      "plantHappy"
+    ];
+
     let deviceId = "";
     let accessToken = "";
-    let eventController = null;
+    let activeConnection = null;
+    let actionInProgress = false;
 
-    // Show connection, save, and event-stream results without browser pop-ups.
     function setStatus(message) {
       statusText.textContent = message;
     }
 
-    // Read one registered Particle cloud variable using the current credentials.
-    async function readVariable(name) {
+    function displayValue(elementId, value, digits) {
+      const number = Number(value);
+      document.getElementById(elementId).textContent =
+        Number.isFinite(number) ? number.toFixed(digits) : "--";
+    }
+
+    async function readVariable(name, signal) {
       const response = await fetch(
         `${apiBase}devices/${encodeURIComponent(deviceId)}/${name}`,
-        { headers: { Authorization: `Bearer ${accessToken}` } }
+        {
+          headers: { Authorization: `Bearer ${accessToken}` },
+          signal
+        }
       );
       if (!response.ok) {
         throw new Error(`Could not read ${name} (${response.status}).`);
@@ -78,209 +155,183 @@
       return result.result;
     }
 
-    // Display the target and match it to a preset, or add an option for custom values.
-    function showTarget(percent, updateSelection = true) {
-      document.getElementById("targetDisplay").textContent = `${percent}%`;
-      const matchingOption = Array.from(targetSelect.options)
-        .find(option => Number(option.value) === Number(percent));
-      if (!updateSelection) {
-        if (!matchingOption) {
-          targetSelect.add(new Option(`Custom (${percent}%)`, String(percent)));
-        }
-      } else if (matchingOption) {
-        targetSelect.value = matchingOption.value;
+    async function readAllVariables(signal) {
+      const values = await Promise.all(
+        sensorVariables.map(name => readVariable(name, signal))
+      );
+      return Object.fromEntries(
+        sensorVariables.map((name, index) => [name, values[index]])
+      );
+    }
+
+    function showReadings(data) {
+      displayValue("lightLevel", data.lightLevel, 0);
+      displayValue("targetLight", data.targetLight, 0);
+      displayValue("rawReading", data.rawReading, 0);
+      displayValue("moisture", data.moisture, 2);
+      const moistureTargetSet = Number(data.targetSet) === 1;
+      document.getElementById("targetMoisture").textContent =
+        moistureTargetSet ? Number(data.moistTarget).toFixed(2) : "--";
+
+      const lightInput = document.getElementById("lightTargetInput");
+      if (document.activeElement !== lightInput) {
+        lightInput.value = data.targetLight;
+      }
+      const moistureInput = document.getElementById("moistureTargetInput");
+      if (document.activeElement !== moistureInput) {
+        moistureInput.value = moistureTargetSet ? data.moistTarget : "";
+      }
+
+      const finderActive = Number(data.finderOn) === 1;
+      document.getElementById("finderState").textContent =
+        finderActive ? "Searching for target" : "Inactive";
+
+      const plantStatus = document.getElementById("plantStatus");
+      if (!moistureTargetSet) {
+        plantStatus.textContent = "Waiting for a moisture target";
+        plantStatus.className = "muted";
       } else {
-        const customOption = new Option(`Custom (${percent}%)`, String(percent));
-        targetSelect.add(customOption);
-        targetSelect.value = customOption.value;
+        const plantHappy = Number(data.plantHappy) === 1;
+        plantStatus.textContent = plantHappy ? "Happy — target met" : "Needs attention";
+        plantStatus.className = plantHappy ? "good" : "needs-attention";
       }
     }
 
-    // Update the visible reading fields from either a cloud-variable snapshot or event.
-    function showReading(reading, updateTargetSelection = true) {
-      if (reading.percent !== undefined) {
-        document.getElementById("moisture").textContent = reading.percent;
-      }
-      if (reading.raw !== undefined) {
-        document.getElementById("rawReading").textContent = reading.raw;
-      }
-      if (reading.level) {
-        document.getElementById("level").textContent = reading.level;
-      }
-      if (reading.target !== undefined) {
-        showTarget(reading.target, updateTargetSelection);
-      }
-    }
-
-    // Convert the firmware's numeric moisture category to its display label.
-    function categoryName(category) {
-      return ["DRY", "MOIST", "SATURATED", "SUPER SATURATED"][Number(category)]
-        || "Unknown";
-    }
-
-    // Unwrap the Particle event envelope and apply its JSON moisture reading.
-    function handleMoistureEvent(event) {
-      try {
-        const eventEnvelope = JSON.parse(event.data);
-        const reading = typeof eventEnvelope.data === "string"
-          ? JSON.parse(eventEnvelope.data)
-          : eventEnvelope.data || eventEnvelope;
-        showReading(reading, false);
-        setStatus("Connected — live moisture events are updating.");
-      } catch (error) {
-        setStatus(`Received an unreadable moisture event: ${error.message}`);
-      }
-    }
-
-    // Parse one server-sent event frame and ignore events other than "moisture".
-    function processEventFrame(frame) {
-      let eventName = "message";
-      const data = [];
-      for (const line of frame.split("\n")) {
-        if (line.startsWith("event:")) {
-          eventName = line.slice(6).trim();
-        } else if (line.startsWith("data:")) {
-          data.push(line.slice(5).replace(/^ /, ""));
+    function waitForNextPoll(signal) {
+      return new Promise(resolve => {
+        const timer = setTimeout(finish, 2500);
+        function finish() {
+          clearTimeout(timer);
+          signal.removeEventListener("abort", finish);
+          resolve();
         }
-      }
-      if (data.length && (eventName === "moisture" || eventName === "message")) {
-        handleMoistureEvent({ data: data.join("\n") });
-      }
-    }
-
-    // Stream authenticated moisture events; reconnect after interruptions and stop on abort.
-    async function streamMoistureEvents(controller) {
-      while (!controller.signal.aborted) {
-        try {
-          const response = await fetch(
-            `${apiBase}devices/${encodeURIComponent(deviceId)}/events/moisture`,
-            {
-              headers: {
-                Authorization: `Bearer ${accessToken}`,
-                Accept: "text/event-stream"
-              },
-              signal: controller.signal
-            }
-          );
-          if (!response.ok) {
-            throw new Error(`Could not subscribe to moisture events (${response.status}).`);
-          }
-          if (!response.body) {
-            throw new Error("The browser does not support streaming cloud events.");
-          }
-
-          setStatus("Connected — live moisture events are updating.");
-          const reader = response.body.getReader();
-          const decoder = new TextDecoder();
-          let buffer = "";
-          while (!controller.signal.aborted) {
-            const { value, done } = await reader.read();
-            if (done) {
-              break;
-            }
-            buffer += decoder.decode(value, { stream: true });
-            buffer = buffer.replace(/\r\n/g, "\n");
-            let frameEnd = buffer.indexOf("\n\n");
-            while (frameEnd !== -1) {
-              processEventFrame(buffer.slice(0, frameEnd));
-              buffer = buffer.slice(frameEnd + 2);
-              frameEnd = buffer.indexOf("\n\n");
-            }
-          }
-          if (controller.signal.aborted) {
-            return;
-          }
-          throw new Error("The moisture event stream closed.");
-        } catch (error) {
-          if (controller.signal.aborted) {
-            return;
-          }
-          setStatus(`${error.message} Retrying in 5 seconds…`);
-        }
-        await new Promise(resolve => setTimeout(resolve, 5000));
-      }
-    }
-
-    // Load the latest cloud variables, enable target controls, and start live updates.
-    async function connect() {
-      if (eventController) {
-        eventController.abort();
-        eventController = null;
-      }
-      deviceId = document.getElementById("deviceId").value.trim();
-      accessToken = document.getElementById("accessToken").value.trim();
-      if (!deviceId || !accessToken) {
-        throw new Error("Enter both a device ID and an access token.");
-      }
-
-      setStatus("Connecting and loading the latest cloud variables…");
-      const [percent, raw, target, category] = await Promise.all([
-        readVariable("moisture"),
-        readVariable("rawReading"),
-        readVariable("targetMoisture"),
-        readVariable("moistureCategory")
-      ]);
-      showReading({
-        percent,
-        raw,
-        target,
-        level: categoryName(category)
+        signal.addEventListener("abort", finish, { once: true });
       });
-      targetSelect.disabled = false;
-      saveTargetButton.disabled = false;
-
-      eventController = new AbortController();
-      void streamMoistureEvents(eventController);
     }
 
-    // Connect after the form is submitted, reporting errors in the status area.
+    async function pollDevice(connection) {
+      while (!connection.signal.aborted && activeConnection === connection) {
+        try {
+          const readings = await readAllVariables(connection.signal);
+          if (connection.signal.aborted || activeConnection !== connection) {
+            return;
+          }
+          showReadings(readings);
+          setStatus("Connected — readings refresh every 2.5 seconds.");
+        } catch (error) {
+          if (connection.signal.aborted) {
+            return;
+          }
+          setStatus(`${error.message} Retrying…`);
+        }
+        await waitForNextPoll(connection.signal);
+      }
+    }
+
+    async function callFunction(name, argument, signal) {
+      const response = await fetch(
+        `${apiBase}devices/${encodeURIComponent(deviceId)}/${name}`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          body: new URLSearchParams({ arg: String(argument) }),
+          signal
+        }
+      );
+      if (!response.ok) {
+        throw new Error(`Could not call ${name} (${response.status}).`);
+      }
+      return response.json();
+    }
+
     connectForm.addEventListener("submit", async event => {
       event.preventDefault();
-      targetSelect.disabled = true;
-      saveTargetButton.disabled = true;
+      if (activeConnection) {
+        activeConnection.abort();
+      }
+
+      deviceId = document.getElementById("deviceId").value.trim();
+      accessToken = document.getElementById("accessToken").value.trim();
+      const connection = new AbortController();
+      activeConnection = connection;
+      lightButton.disabled = true;
+      moistureButton.disabled = true;
+      setStatus("Connecting to the Particle device…");
+
       try {
-        await connect();
+        const readings = await readAllVariables(connection.signal);
+        if (activeConnection !== connection) {
+          return;
+        }
+        showReadings(readings);
+        document.getElementById("lightTargetInput").disabled = false;
+        document.getElementById("moistureTargetInput").disabled = false;
+        lightButton.disabled = false;
+        moistureButton.disabled = false;
+        void pollDevice(connection);
       } catch (error) {
-        setStatus(error.message);
+        if (activeConnection === connection && !connection.signal.aborted) {
+          setStatus(error.message);
+        }
       }
     });
 
-    // Send the chosen percentage to the firmware's moistTarget cloud function.
-    targetForm.addEventListener("submit", async event => {
+    lightForm.addEventListener("submit", async event => {
       event.preventDefault();
-      if (!deviceId || !accessToken) {
-        setStatus("Connect to your Particle device before saving a target.");
+      if (!activeConnection || activeConnection.signal.aborted || actionInProgress) {
+        setStatus("Connect to your device before starting the location finder.");
         return;
       }
 
-      saveTargetButton.disabled = true;
-      setStatus("Saving moisture target…");
+      actionInProgress = true;
+      lightButton.disabled = true;
+      setStatus("Starting the location finder…");
       try {
-        const response = await fetch(
-          `${apiBase}devices/${encodeURIComponent(deviceId)}/moistTarget`,
-          {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${accessToken}`,
-              "Content-Type": "application/x-www-form-urlencoded"
-            },
-            body: new URLSearchParams({ arg: targetSelect.value })
-          }
-        );
-        if (!response.ok) {
-          throw new Error(`Could not save target (${response.status}).`);
-        }
-        const result = await response.json();
+        const target = document.getElementById("lightTargetInput").value;
+        const result = await callFunction("findLocation", target, activeConnection.signal);
         const returnValue = Number(result.return_value);
-        if (!Number.isInteger(returnValue) || returnValue < 0) {
+        if (!Number.isFinite(returnValue) || returnValue < 0) {
+          throw new Error("The device rejected the light target.");
+        }
+        setStatus("Location finder started.");
+      } catch (error) {
+        if (!activeConnection.signal.aborted) {
+          setStatus(error.message);
+        }
+      } finally {
+        actionInProgress = false;
+        lightButton.disabled = !activeConnection || activeConnection.signal.aborted;
+      }
+    });
+
+    moistureForm.addEventListener("submit", async event => {
+      event.preventDefault();
+      if (!activeConnection || activeConnection.signal.aborted || actionInProgress) {
+        setStatus("Connect to your device before saving a moisture target.");
+        return;
+      }
+
+      actionInProgress = true;
+      moistureButton.disabled = true;
+      setStatus("Saving the moisture target…");
+      try {
+        const target = document.getElementById("moistureTargetInput").value;
+        const result = await callFunction("setMoisture", target, activeConnection.signal);
+        const returnValue = Number(result.return_value);
+        if (!Number.isFinite(returnValue) || returnValue < 0) {
           throw new Error("The device rejected the moisture target.");
         }
-        showTarget(targetSelect.value);
         setStatus("Moisture target saved.");
       } catch (error) {
-        setStatus(error.message);
+        if (!activeConnection.signal.aborted) {
+          setStatus(error.message);
+        }
       } finally {
-        saveTargetButton.disabled = false;
+        actionInProgress = false;
+        moistureButton.disabled = !activeConnection || activeConnection.signal.aborted;
       }
     });
   </script>
